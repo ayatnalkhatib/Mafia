@@ -1,171 +1,189 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <title>Mafia: Dead of Night</title>
-  <meta charset="UTF-8">
-  <meta name="description" content="mafia game">
-  <meta name="author" content="Ayat Alkhatib">
-  <link href="assets/css/style.css" rel="stylesheet">
-</head>
+  <head>
+    <title>Mafia: Dead of Night</title>
+    <meta charset="UTF-8" />
+    <meta name="description" content="mafia game" />
+    <meta name="author" content="Ayat Alkhatib" />
+    <link href="assets/css/style.css" rel="stylesheet" />
+  </head>
 
-<body>
-<div id="narrator"></div>
-    <button type="button" id="soundToggle">
-    🔇 Enable Sound
-    </button>
+  <body>
+    <div id="narrator"></div>
+    <button type="button" id="soundToggle">🔇 Enable Sound</button>
 
     <section id="opening" class="mafiagame">
-        
-        <h1>Your Fate Is <br> Being Calculated…</h1>
-        <h2><span>TRUST</span><span>NO</span><span>ONE</span></h2>
-        <div class="buttonopening">
-            <button type="button" class="joinbutton">Join</button>
-            <button type="button" class="createbutton">Create</button>
-        </div> 
+      <h1>
+        Your Fate Is <br />
+        Being Calculated…
+      </h1>
+      <h2><span>TRUST</span><span>NO</span><span>ONE</span></h2>
+      <div class="buttonopening">
+        <button type="button" class="joinbutton">Join</button>
+        <button type="button" class="createbutton">Create</button>
+      </div>
     </section>
 
     <section id="join" class="mafiagame">
-        <button type="button" class="backbutton">&larr; Back</button>
-        <h1>Choose the type of Game: Public or Private</h1>
-        <div class="tabs-wrapper">
-            <input type="radio" name="tabs" id="tab1" checked>
-            <input type="radio" name="tabs" id="tab2">
+      <button type="button" class="backbutton">&larr; Back</button>
+      <h1>Choose the type of Game: Public or Private</h1>
+      <div class="tabs-wrapper">
+        <input type="radio" name="tabs" id="tab1" checked />
+        <input type="radio" name="tabs" id="tab2" />
 
-            <div class="tab-buttons">
-                <label for="tab1" class="tab-label">Public</label>
-                <label for="tab2" class="tab-label">Private</label>
-            </div>
-
-            <div class="tab-contents">
-                <div class="tab-content" id="public">
-                    <h2>Welcome to the Public Game</h2>
-                </div>
-                <div class="tab-content" id="private">
-                    <form id="privateForm" action="/submit-data" method="post">
-                        <h2>Shape the Story, Choose the Chaos</h2>
-                        <div class="usercode">
-                            <label for="roomcode">Reveal the Code of Entry</label>
-                            <input type="text" id="roomcode" name="coderoom">
-                            <button type="submit" id="submitcode">Submit</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
+        <div class="tab-buttons">
+          <label for="tab1" class="tab-label">Public</label>
+          <label for="tab2" class="tab-label">Private</label>
         </div>
+
+        <div class="tab-contents">
+          <div class="tab-content" id="public">
+            <h2>Welcome to the Public Game</h2>
+          </div>
+          <div class="tab-content" id="private">
+            <form id="privateForm" action="/submit-data" method="post">
+              <h2>Shape the Story, Choose the Chaos</h2>
+              <div class="usercode">
+                <label for="roomcode">Reveal the Code of Entry</label>
+                <input type="text" id="roomcode" name="coderoom" />
+                <button type="submit" id="submitcode">Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
     </section>
 
-  <section id="create" class="mafiagame">
-  <button type="button" class="backbutton">&larr; Back</button>
-  <h2>Create the Nightmare</h2>
+    <section id="create" class="mafiagame">
+      <button type="button" class="backbutton">&larr; Back</button>
+      <h2>Create the Nightmare</h2>
 
-  <!-- Carousel Radios -->
-  <input type="radio" id="slide1-radio" name="carousel" checked>
-  <input type="radio" id="slide2-radio" name="carousel">
-  <input type="radio" id="slide3-radio" name="carousel">
+      <!-- Carousel Radios -->
+      <input type="radio" id="slide1-radio" name="carousel" checked />
+      <input type="radio" id="slide2-radio" name="carousel" />
+      <input type="radio" id="slide3-radio" name="carousel" />
 
-  <div id="scene">
-    <div id="left-zone">
-      <ul class="list">
-        <li class="item"><label for="slide1-radio">Private or Public</label></li>
-        <li class="item"><label for="slide2-radio">Number of Players</label></li>
-        <li class="item"><label for="slide3-radio">Choose Storyline</label></li>
-      </ul>
-    </div>
+      <div id="scene">
+        <div id="left-zone">
+          <ul class="list">
+            <li class="item">
+              <label for="slide1-radio">Private or Public</label>
+            </li>
+            <li class="item">
+              <label for="slide2-radio">Number of Players</label>
+            </li>
+            <li class="item">
+              <label for="slide3-radio">Choose Storyline</label>
+            </li>
+          </ul>
+        </div>
 
-    <div id="middle-border"></div>
+        <div id="middle-border"></div>
 
-    <div id="right-zone">
-      <div class="content content1">
-        <h3>Will it be private or public?</h3>
-        <label><input type="radio" name="gameType" value="public"> Public</label>
-        <label><input type="radio" name="gameType" value="private"> Private</label>
+        <div id="right-zone">
+          <div class="content content1">
+            <h3>Will it be private or public?</h3>
+            <label
+              ><input type="radio" name="gameType" value="public" />
+              Public</label
+            >
+            <label
+              ><input type="radio" name="gameType" value="private" />
+              Private</label
+            >
+          </div>
+
+          <div class="content content2">
+            <h3>Number of Players:</h3>
+            <input type="number" min="7" max="20" id="howmanyplayers" />
+          </div>
+
+          <div class="content content3">
+            <h3>Choose a Storyline:</h3>
+            <label
+              ><input type="radio" name="storyline" value="story1" /> Harry
+              Potter Storyline</label
+            >
+          </div>
+        </div>
       </div>
 
-      <div class="content content2">
-        <h3>Number of Players:</h3>
-        <input type="number" min="7" max="20" id="howmanyplayers">
-      </div>
+      <button id="createButton">Create Game</button>
+    </section>
 
-      <div class="content content3">
-        <h3>Choose a Storyline:</h3>
-        <label><input type="radio" name="storyline" value="story1"> Harry Potter Storyline</label>
-      </div>
-    </div>
-  </div>
-
-  <button id="createButton">Create Game</button>
-</section>
-
-<section id="lobby" class="mafiagame hidden">
-    <h1>Waiting Room</h1>
-    <div class="top-section">
+    <section id="lobby" class="mafiagame hidden">
+      <h1>Waiting Room</h1>
+      <div class="top-section">
         <div class="username-box">
-            <h3>Your Username</h3>
-            <input type="text" id="name" name="name">
-            <h4>You may switch your username if you like!</h4>
+          <h3>Your Username</h3>
+          <input type="text" id="name" name="name" />
+          <h4>You may switch your username if you like!</h4>
         </div>
-        
+
         <div class="code-box">
-            <h3>Game Code</h3>
-            <input type="text" id="createcode" name="codecreation" readonly>
+          <h3>Game Code</h3>
+          <input type="text" id="createcode" name="codecreation" readonly />
         </div>
-    </div>
-    <h3 class="players-title">Players Joined:</h3>
-    <ul id="playerList"></ul>
-    <p id="lobbyStatus"></p>
-    <button id="startGameBtn" type="button">Start Game</button>
-</section>
+      </div>
+      <h3 class="players-title">Players Joined:</h3>
+      <ul id="playerList"></ul>
+      <p id="lobbyStatus"></p>
+      <button id="startGameBtn" type="button">Start Game</button>
+    </section>
 
-<section id="showtime" class="mafiagame">
-        <h2 id="storylineDisplay"></h2>
-        <p id="gameMessage"></p>
+    <section id="showtime" class="mafiagame">
+      <h2 id="storylineDisplay"></h2>
+      <p id="gameMessage"></p>
 
-        <p>Your Role: <strong id="playerRole"></strong></p>
-
+      <p>Your Role: <strong id="playerRole"></strong></p>
     </section>
 
     <section id="gametime" class="mafiagame">
-        <h2>Introduce yourself to the family — just your name, not your business.</h2>
-        <div id="chatboxes">
-            <div id="chatFeed"></div>
-            <form id="playerschatform">
-                <input type="text" id="chat-input" placeholder="Type your message..." autocomplete="off" />
-                <button type="submit">Send</button> 
-            </form>
-        </div>
+      <h2>
+        Introduce yourself to the family — just your name, not your business.
+      </h2>
+      <div id="chatboxes">
+        <div id="chatFeed"></div>
+        <form id="playerschatform">
+          <input
+            type="text"
+            id="chat-input"
+            placeholder="Type your message..."
+            autocomplete="off"
+          />
+          <button type="submit">Send</button>
+        </form>
+      </div>
     </section>
 
     <section id="showtimebegan" class="mafiagame">
-        <h2>The darkness has awakened. The game begins now…</h2>
+      <h2>The darkness has awakened. The game begins now…</h2>
     </section>
 
     <section id="gamestart" class="mafiagame">
-        <div id="mafiaround"></div>
-        <div id="mafiaroundcrown"></div>
-        <div id="doctor"></div>
-        <div id="police"></div>
+      <div id="mafiaround"></div>
+      <div id="mafiaroundcrown"></div>
+      <div id="doctor"></div>
+      <div id="police"></div>
     </section>
 
     <section id="voting" class="mafiagame">
-        <div id="showplayerselecteddeath"></div>
-        <div id="countdown"></div>
-        <div id="selectedmafia"></div>
+      <div id="showplayerselecteddeath"></div>
+      <div id="countdown"></div>
+      <div id="selectedmafia"></div>
     </section>
 
     <section id="gamecontinuing" class="mafiagame">
-        <!--The game should continue till there's less players-->
+      <!--The game should continue till there's less players-->
     </section>
 
     <section id="winners" class="mafiagame">
-        <div id="announcewinners"></div>
-        <button type="button" id="playagain">Play Again</button>
-        <button type="button" id="leave">Leave</button>
+      <div id="announcewinners"></div>
+      <button type="button" id="playagain">Play Again</button>
+      <button type="button" id="leave">Leave</button>
     </section>
 
-
-<script type="module" src="assets/js/main.js"></script>
-<script src="assets/js/switchsec.js"></script>
-
-</body>
+    <script type="module" src="assets/js/main.js"></script>
+    <script src="assets/js/switchsec.js"></script>
+  </body>
 </html>
-

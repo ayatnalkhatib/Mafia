@@ -1,5 +1,3 @@
-
-
 :root {
   /* Main Colors */
   --background: #080808;
@@ -41,8 +39,6 @@
   /* Layout */
   --content-width: 1000px;
 }
-
-
 
 *,
 *::before,
@@ -94,7 +90,6 @@ input:focus-visible,
 .hidden {
   display: none !important;
 }
-
 
 /*   GAME  */
 
@@ -169,7 +164,6 @@ input:focus-visible,
   transform: translateY(-2px);
 }
 
-
 /* OPENING SCREEN */
 
 #opening {
@@ -177,10 +171,7 @@ input:focus-visible,
   padding: 30px 20px;
 
   background-image:
-    linear-gradient(
-      rgba(0, 0, 0, 0.25),
-      rgba(0, 0, 0, 0.65)
-    ),
+    linear-gradient(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.65)),
     url("../img/mafiabg.jpg");
 
   background-size: cover;
@@ -206,7 +197,6 @@ input:focus-visible,
   }
 }
 
-
 /* Main title */
 
 #opening h1 {
@@ -216,12 +206,7 @@ input:focus-visible,
 
   margin-bottom: 25px;
 
-  background: linear-gradient(
-    90deg,
-    #ffffff,
-    #ff4545,
-    #ffffff
-  );
+  background: linear-gradient(90deg, #ffffff, #ff4545, #ffffff);
 
   background-size: 200% auto;
 
@@ -255,7 +240,6 @@ input:focus-visible,
     transform: translateY(0);
   }
 }
-
 
 /* Trust No One */
 
@@ -298,7 +282,6 @@ input:focus-visible,
   }
 }
 
-
 /* Opening buttons */
 
 .buttonopening {
@@ -318,7 +301,6 @@ input:focus-visible,
 
   animation: fadeIn 2s ease-out 9.2s both;
 }
-
 
 /* Returning to opening */
 
@@ -340,7 +322,6 @@ input:focus-visible,
 #opening.returned .createbutton {
   animation: none;
 }
-
 
 /* JOIN SCREEN */
 
@@ -365,7 +346,6 @@ input:focus-visible,
 
   color: var(--text-primary);
 }
-
 
 /* Public and Private tabs */
 
@@ -417,7 +397,6 @@ input:focus-visible,
   font-weight: 700;
 }
 
-
 /* Tab content */
 
 .tab-contents {
@@ -453,7 +432,6 @@ input:focus-visible,
 #joinPublicBtn {
   margin-top: 20px;
 }
-
 
 /* Private room form */
 
@@ -491,7 +469,6 @@ input:focus-visible,
   margin-top: 10px;
 }
 
-
 /*  CREATE GAME SCREEN */
 
 #create {
@@ -512,18 +489,12 @@ input:focus-visible,
 
   margin-bottom: 30px;
 
-  background: linear-gradient(
-    90deg,
-    white,
-    #ff5555,
-    white
-  );
+  background: linear-gradient(90deg, white, #ff5555, white);
 
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
-
 
 /* Create game selection panel */
 
@@ -543,7 +514,6 @@ input:focus-visible,
 
   box-shadow: var(--shadow-dark);
 }
-
 
 /* Left navigation */
 
@@ -583,7 +553,6 @@ input:focus-visible,
   width: 1px;
   background: var(--border-color);
 }
-
 
 /* Right content */
 
@@ -668,7 +637,6 @@ input:focus-visible,
   margin-top: 30px;
 }
 
-
 /* WAITING ROOM */
 
 #lobby {
@@ -691,18 +659,12 @@ input:focus-visible,
   text-align: center;
   margin: 0 0 10px;
 
-  background: linear-gradient(
-    90deg,
-    #ffffff,
-    #ff5555,
-    #ffffff
-  );
+  background: linear-gradient(90deg, #ffffff, #ff5555, #ffffff);
 
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
-
 
 /* Username and room code */
 
@@ -776,7 +738,6 @@ input:focus-visible,
   margin-top: 12px;
 }
 
-
 /* Players joined */
 
 #lobby .players-title {
@@ -829,7 +790,6 @@ input:focus-visible,
   border-color: var(--primary-light);
 }
 
-
 /* ROLE REVEAL */
 
 #showtime {
@@ -863,7 +823,6 @@ input:focus-visible,
   text-shadow: 0 0 20px rgba(255, 0, 0, 0.4);
 }
 
-
 /* NIGHT AND MORNING */
 
 #gamestart {
@@ -887,7 +846,6 @@ input:focus-visible,
   font-size: 19px;
   line-height: 1.7;
 }
-
 
 /* Player target selection */
 
@@ -915,7 +873,6 @@ input:focus-visible,
   color: #ffaaaa;
   font-style: italic;
 }
-
 
 /* DISCUSSION ROOM */
 
@@ -950,7 +907,6 @@ input:focus-visible,
   box-shadow: var(--shadow-dark);
 }
 
-
 /* Messages */
 
 #chatFeed {
@@ -979,7 +935,6 @@ input:focus-visible,
 
   overflow-wrap: anywhere;
 }
-
 
 /* Chat form */
 
@@ -1019,7 +974,6 @@ input:focus-visible,
   background: var(--primary-light);
 }
 
-
 /* VOTING SCREEN */
 
 #voting {
@@ -1046,7 +1000,6 @@ input:focus-visible,
   color: var(--text-secondary);
 }
 
-
 /*  GAME BEGINNING AND CONTINUATION */
 
 #showtimebegan,
@@ -1062,7 +1015,6 @@ input:focus-visible,
   font-size: clamp(30px, 5vw, 55px);
   color: var(--primary-bright);
 }
-
 
 /* WINNERS SCREEN */
 
@@ -1096,7 +1048,6 @@ input:focus-visible,
   background: var(--primary);
 }
 
-
 /*  BACK BUTTON */
 
 .backbutton {
@@ -1124,7 +1075,6 @@ input:focus-visible,
   background: var(--primary);
   box-shadow: var(--shadow-red);
 }
-
 
 /* SOUND TOGGLE */
 
@@ -1155,7 +1105,6 @@ input:focus-visible,
   box-shadow: var(--shadow-red);
 }
 
-
 /* SCROLLBARS */
 
 #playerList,
@@ -1164,11 +1113,9 @@ input:focus-visible,
   scrollbar-color: var(--primary) #181818;
 }
 
-
 /* RESPONSIVE DESIGN */
 
 @media (max-width: 768px) {
-
   #opening h1 {
     font-size: 50px;
   }
@@ -1236,9 +1183,7 @@ input:focus-visible,
   }
 }
 
-
 @media (max-width: 480px) {
-
   #opening h1 {
     font-size: 38px;
   }
@@ -1304,11 +1249,9 @@ input:focus-visible,
   }
 }
 
-
 /* ACCESSIBILITY */
 
 @media (prefers-reduced-motion: reduce) {
-
   *,
   *::before,
   *::after {
