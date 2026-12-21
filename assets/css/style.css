@@ -397,6 +397,44 @@ input:focus-visible,
   font-weight: 700;
 }
 
+/* PUBLIC GAME BROWSER */
+
+#publicRoomList {
+  margin-top: 20px;
+  display: grid;
+  gap: 15px;
+}
+
+.public-room-card {
+  background: #1b1b2f;
+  border: 1px solid #6b4b8a;
+  border-radius: 12px;
+  padding: 20px;
+  color: white;
+  transition: 0.3s;
+}
+
+.public-room-card:hover {
+  border-color: #b388eb;
+  transform: translateY(-3px);
+}
+
+.public-room-card h3 {
+  color: #d4b5ff;
+  margin-bottom: 10px;
+}
+
+.public-room-card p {
+  margin: 8px 0;
+}
+
+.public-room-card button {
+  margin-top: 12px;
+  padding: 10px 20px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
 /* Tab content */
 
 .tab-contents {
@@ -1266,3 +1304,4 @@ input:focus-visible,
     transform: none;
   }
 }
+

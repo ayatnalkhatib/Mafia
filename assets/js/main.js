@@ -443,19 +443,33 @@ async function createGame() {
 
     console.log("Room successfully created:", roomCode);
 
-    // Add public games to the public room list
+    // Create basic room information
+    await set(ref(db, `roomListings/${roomCode}`), {
+      host: playerId,
+      gameType: gameType,
+      storyline: storyline,
+      numPlayers: numPlayers,
+      phase: "lobby",
+      createdAt: Date.now()
+      });
+
+    // Add public games to matchmaking
     if (gameType === "public") {
       await set(ref(db, `publicRooms/${roomCode}`), {
         host: playerId,
-        createdAt: Date.now(),
+        createdAt: Date.now()
       });
     }
 
     connectToRoom(roomCode);
+
   } catch (error) {
     console.error("Firebase room creation error:", error);
 
-    alert("Could not create room.\n\n" + error.message);
+    alert(
+      "Could not create room.\n\n" + error.message
+    );
+
   } finally {
     button.disabled = false;
     button.textContent = "Create Game";
@@ -465,6 +479,7 @@ async function createGame() {
 // JOIN GAME
 
 async function joinGame(roomCode) {
+
   try {
     await authReady;
 
@@ -475,16 +490,35 @@ async function joinGame(roomCode) {
       return;
     }
 
-    const roomRef = ref(db, `rooms/${roomCode}`);
+    // Read basic room information
+    const listingSnapshot = await get(
+      ref(db, `roomListings/${roomCode}`)
+    );
 
-    const snapshot = await get(roomRef);
-
-    if (!snapshot.exists()) {
-      alert("Room not found. Check your room code.");
+    if (!listingSnapshot.exists()) {
+      alert("Room not found.");
       return;
     }
 
-    const room = snapshot.val();
+    const listing = listingSnapshot.val();
+
+    if (listing.phase !== "lobby") {
+      alert("This game has already started.");
+      return;
+    }
+
+    // Read the room to check player capacity
+    // This read will be removed when we tighten the rules.
+    const roomSnapshot = await get(
+      ref(db, `rooms/${roomCode}`)
+    );
+
+    if (!roomSnapshot.exists()) {
+      alert("This room is unavailable.");
+      return;
+    }
+
+    const room = roomSnapshot.val();
 
     if (room.phase !== "lobby") {
       alert("This game has already started.");
@@ -492,27 +526,38 @@ async function joinGame(roomCode) {
     }
 
     const players = room.players || {};
+
     const playerCount = Object.keys(players).length;
 
-    if (playerCount >= room.numPlayers && !players[playerId]) {
+    if (
+      playerCount >= room.numPlayers &&
+      !players[playerId]
+    ) {
       alert("This room is full.");
       return;
     }
 
-    await set(ref(db, `rooms/${roomCode}/players/${playerId}`), {
-      name: loadName(),
-      alive: true,
-    });
+    // Join using the authenticated player's ID
+    await set(
+      ref(db, `rooms/${roomCode}/players/${playerId}`),
+      {
+        name: loadName(),
+        alive: true
+      }
+    );
 
     console.log("Successfully joined room:", roomCode);
 
     connectToRoom(roomCode);
+
   } catch (error) {
     console.error("Join game error:", error);
-    alert("Could not join room: " + error.message);
+
+    alert(
+      "Could not join room: " + error.message
+    );
   }
 }
-
 // CONNECT TO FIREBASE ROOM
 
 function disconnectListeners() {
@@ -772,7 +817,6 @@ function renderNight() {
     addElement(container, "p", story.mafiaWake);
 
     // Do not allow Shadows to target other Shadows.
-    // The host resolves the final target.
     addElement(
       container,
       "p",
@@ -1227,59 +1271,145 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // JOIN PUBLIC GAME
 
-  // =====================================================
-  // JOIN PUBLIC GAME
-  // =====================================================
 
-  const publicButton = createButton(
-    $("public"),
-    "Find Public Game",
+const publicContainer = $("public");
 
-    async () => {
-      try {
-        await authReady;
+const publicButton = createButton(
+  publicContainer,
+  "Browse Public Games",
+  async () => {
+    await showPublicGames();
+  }
+);
 
-        const snapshot = await get(ref(db, "publicRooms"));
+publicButton.id = "joinPublicBtn";
 
-        const publicRooms = snapshot.val() || {};
+// Container for available rooms
+const publicRoomList = document.createElement("div");
+publicRoomList.id = "publicRoomList";
 
-        const roomCodes = Object.keys(publicRooms);
+publicContainer.appendChild(publicRoomList);
 
-        if (roomCodes.length === 0) {
-          alert("No public games are available.");
-          return;
-        }
+// DISPLAY AVAILABLE PUBLIC GAMES
 
-        for (const roomCode of roomCodes) {
-          const roomSnapshot = await get(ref(db, `rooms/${roomCode}`));
+async function showPublicGames() {
+  const list = document.getElementById("publicRoomList");
 
-          if (!roomSnapshot.exists()) {
-            continue;
-          }
+  list.innerHTML = "";
 
-          const room = roomSnapshot.val();
+  addElement(list, "p", "Searching for public games...");
 
-          const playerCount = Object.keys(room.players || {}).length;
+  try {
+    await authReady;
 
-          if (
-            room.gameType === "public" &&
-            room.phase === "lobby" &&
-            playerCount < room.numPlayers
-          ) {
-            await joinGame(roomCode);
-            return;
-          }
-        }
+    const snapshot = await get(
+      ref(db, "publicRooms")
+    );
 
-        alert("No available public games found.");
-      } catch (error) {
-        console.error("Public game error:", error);
-        alert("Could not find a public game: " + error.message);
+    const publicRooms = snapshot.val() || {};
+
+    const roomCodes = Object.keys(publicRooms);
+
+    list.innerHTML = "";
+
+    if (roomCodes.length === 0) {
+      addElement(list, "p", "No public games available.");
+      return;
+    }
+
+    let availableCount = 0;
+
+    for (const roomCode of roomCodes) {
+      const roomSnapshot = await get(
+        ref(db, `rooms/${roomCode}`)
+      );
+
+      if (!roomSnapshot.exists()) {
+        continue;
       }
-    },
-  );
 
-  publicButton.id = "joinPublicBtn";
+      const room = roomSnapshot.val();
+
+      const playerCount = Object.keys(
+        room.players || {}
+      ).length;
+
+      if (
+        room.gameType !== "public" ||
+        room.phase !== "lobby" ||
+        playerCount >= room.numPlayers
+      ) {
+        continue;
+      }
+
+      availableCount++;
+
+      const card = document.createElement("div");
+      card.className = "public-room-card";
+
+      const storylineName =
+        storylines[room.storyline]?.title ||
+        "Unknown Storyline";
+
+      addElement(
+        card,
+        "h3",
+        `Room: ${roomCode}`
+      );
+
+      addElement(
+        card,
+        "p",
+        `📖 ${storylineName}`
+      );
+
+      addElement(
+        card,
+        "p",
+        `👥 Players: ${playerCount}/${room.numPlayers}`
+      );
+
+      addElement(
+        card,
+        "p",
+        "🟢 Waiting for Players"
+      );
+
+      createButton(
+        card,
+        "Join Game",
+        () => joinGame(roomCode)
+      );
+
+      list.appendChild(card);
+    }
+
+    if (availableCount === 0) {
+      addElement(
+        list,
+        "p",
+        "No available public games found."
+      );
+    }
+
+    createButton(
+      list,
+      "🔄 Refresh Rooms",
+      showPublicGames
+    );
+
+  } catch (error) {
+    console.error("Public room browser error:", error);
+
+    list.innerHTML = "";
+
+    addElement(
+      list,
+      "p",
+      "Could not load public games."
+    );
+  }
+}
 
   // START GAME
 
