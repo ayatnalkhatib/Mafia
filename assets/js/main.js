@@ -510,77 +510,50 @@ async function createGame() {
 // JOIN GAME
 
 async function joinGame(roomCode) {
-
   try {
     await authReady;
-  } catch (error) {
-    alert("Could not authenticate player: " + error.message);
-    return;
-  }
 
-  roomCode = roomCode.trim().toUpperCase();
+    roomCode = roomCode.trim().toUpperCase();
 
-  if (!/^[A-Z0-9]{6}$/.test(roomCode)) {
-    alert("Please enter a valid 6-character room code.");
-    return;
-  }
-
-  try {
-    const roomRef = roomPath(`rooms/${roomCode}`);
-
-    const result = await runTransaction(
-      roomRef,
-
-      (room) => {
-
-        if (!room) {
-          return;
-        }
-
-        if (room.phase !== "lobby") {
-          return;
-        }
-
-        const players = room.players || {};
-
-        if (players[playerId]) {
-          return room;
-        }
-
-        const playerCount = Object.keys(players).length;
-
-        if (playerCount >= room.numPlayers) {
-          return;
-        }
-
-        room.players = {
-          ...players,
-
-          [playerId]: {
-            name: loadName(),
-            alive: true
-          }
-        };
-
-        return room;
-      },
-
-      { applyLocally: false }
-    );
-
-    if (!result.committed) {
-      console.log("Room join failed.");
-
-      const roomSnapshot = await get(
-        roomPath(`rooms/${roomCode}`)
-      );
-
-      console.log("Room exists:", roomSnapshot.exists());
-      console.log("Room information:", roomSnapshot.val());
-
-      alert("Could not join room. Check the Console for details.");
+    if (!/^[A-Z0-9]{6}$/.test(roomCode)) {
+      alert("Please enter a valid 6-character room code.");
       return;
     }
+
+    const roomRef = ref(db, `rooms/${roomCode}`);
+
+    const snapshot = await get(roomRef);
+
+    if (!snapshot.exists()) {
+      alert("Room not found. Check your room code.");
+      return;
+    }
+
+    const room = snapshot.val();
+
+    if (room.phase !== "lobby") {
+      alert("This game has already started.");
+      return;
+    }
+
+    const players = room.players || {};
+    const playerCount = Object.keys(players).length;
+
+    if (
+      playerCount >= room.numPlayers &&
+      !players[playerId]
+    ) {
+      alert("This room is full.");
+      return;
+    }
+
+    await set(
+      ref(db, `rooms/${roomCode}/players/${playerId}`),
+      {
+        name: loadName(),
+        alive: true
+      }
+    );
 
     console.log("Successfully joined room:", roomCode);
 
@@ -588,11 +561,7 @@ async function joinGame(roomCode) {
 
   } catch (error) {
     console.error("Join game error:", error);
-
-    alert(
-      "Could not join the room.\n\n" +
-      error.message
-    );
+    alert("Could not join room: " + error.message);
   }
 }
 
