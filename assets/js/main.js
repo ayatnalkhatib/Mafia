@@ -569,9 +569,16 @@ async function joinGame(roomCode) {
     );
 
     if (!result.committed) {
-      alert(
-        "Could not join. The room may be full, closed, or unavailable."
+      console.log("Room join failed.");
+
+      const roomSnapshot = await get(
+        roomPath(`rooms/${roomCode}`)
       );
+
+      console.log("Room exists:", roomSnapshot.exists());
+      console.log("Room information:", roomSnapshot.val());
+
+      alert("Could not join room. Check the Console for details.");
       return;
     }
 
