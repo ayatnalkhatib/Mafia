@@ -12,6 +12,13 @@ import {
   runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
+import {
+  getAuth,
+  onAuthStateChanged,
+  signInAnonymously
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const $ = (id) => document.getElementById(id);
 
 // STORYLINES
 
@@ -56,22 +63,50 @@ const storylines = {
   }
 };
 
+// FIREBASE PLAYER AUTHENTICATION
 
-// PLAYER INFORMATION
+const auth = getAuth();
 
-const $ = (id) => document.getElementById(id);
+let playerId = null;
 
-const playerId =
-  localStorage.getItem("mafiaPlayerId") ||
-  (
-    globalThis.crypto?.randomUUID
-      ? crypto.randomUUID().replaceAll("-", "")
-      : "player" + Date.now() +
-        Math.random().toString(36).slice(2)
+const authReady = new Promise((resolve, reject) => {
+
+  let unsubscribe = () => {};
+
+  unsubscribe = onAuthStateChanged(
+    auth,
+
+    async (user) => {
+      unsubscribe();
+
+      try {
+        if (!user) {
+          const result = await signInAnonymously(auth);
+          user = result.user;
+        }
+
+        playerId = user.uid;
+
+        console.log("Player authenticated:", playerId);
+
+        resolve(playerId);
+
+      } catch (error) {
+        console.error("Authentication failed:", error);
+        reject(error);
+      }
+    },
+
+    (error) => {
+      unsubscribe();
+      reject(error);
+    }
   );
+});
 
-localStorage.setItem("mafiaPlayerId", playerId);
-
+authReady.catch((error) => {
+  console.error("Firebase authentication error:", error);
+});
 
 function generateName() {
   const names = [
@@ -351,6 +386,14 @@ function createButton(parent, text, callback) {
 // CREATE GAME
 
 async function createGame() {
+
+  try {
+  await authReady;
+} catch (error) {
+  alert("Could not authenticate player: " + error.message);
+  return;
+}
+
   console.log("Create Game button clicked!");
 
   const gameType = document.querySelector(
@@ -467,57 +510,77 @@ async function createGame() {
 // JOIN GAME
 
 async function joinGame(roomCode) {
+
+  try {
+    await authReady;
+  } catch (error) {
+    alert("Could not authenticate player: " + error.message);
+    return;
+  }
+
   roomCode = roomCode.trim().toUpperCase();
 
-  if (!roomCode) {
-    alert("Please enter a room code.");
+  if (!/^[A-Z0-9]{6}$/.test(roomCode)) {
+    alert("Please enter a valid 6-character room code.");
     return;
   }
 
   try {
-    const snapshot = await get(
-      roomPath(`rooms/${roomCode}`)
+    const roomRef = roomPath(`rooms/${roomCode}`);
+
+    const result = await runTransaction(
+      roomRef,
+
+      (room) => {
+
+        if (!room) {
+          return;
+        }
+
+        if (room.phase !== "lobby") {
+          return;
+        }
+
+        const players = room.players || {};
+
+        if (players[playerId]) {
+          return room;
+        }
+
+        const playerCount = Object.keys(players).length;
+
+        if (playerCount >= room.numPlayers) {
+          return;
+        }
+
+        room.players = {
+          ...players,
+
+          [playerId]: {
+            name: loadName(),
+            alive: true
+          }
+        };
+
+        return room;
+      },
+
+      { applyLocally: false }
     );
 
-    if (!snapshot.exists()) {
-      alert("Room not found.");
+    if (!result.committed) {
+      alert(
+        "Could not join. The room may be full, closed, or unavailable."
+      );
       return;
     }
 
-    const room = snapshot.val();
-
-    if (room.phase !== "lobby") {
-      alert("This game has already started.");
-      return;
-    }
-
-    const playerCount = Object.keys(
-      room.players || {}
-    ).length;
-
-    if (
-      playerCount >= room.numPlayers &&
-      !room.players?.[playerId]
-    ) {
-      alert("This room is full.");
-      return;
-    }
-
-    await set(
-      roomPath(
-        `rooms/${roomCode}/players/${playerId}`
-      ),
-
-      {
-        name: loadName(),
-        alive: true
-      }
-    );
+    console.log("Successfully joined room:", roomCode);
 
     connectToRoom(roomCode);
 
   } catch (error) {
-    console.error("Join error:", error);
+    console.error("Join game error:", error);
 
     alert(
       "Could not join the room.\n\n" +
