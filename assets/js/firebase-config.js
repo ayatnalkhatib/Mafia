@@ -1,7 +1,11 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 
+import {
+  getDatabase,
+  ref,
+  onValue
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
- import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
-import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-analytics.js";
 
 const firebaseConfig = {
     apiKey: "AIzaSyATZL7Refm5E2cbipv4xeDcDBBUIb1jRwE",
@@ -26,8 +30,7 @@ if (missing.length) {
 }
 
 if (!/^https:\/\/.+\.(firebaseio\.com|firebasedatabase\.app)\/?$/.test(firebaseConfig.databaseURL)) {
-  const message = "firebase-config.js: databaseURL should look like " +
-    "https://mafia-game-35319-default-rtdb.firebaseio.com (copy it from Build -> Realtime Database).";
+ const message = "firebase-config.js: Invalid databaseURL. Check your Firebase Realtime Database configuration.";
   console.error(message);
   throw new Error(message);
 }

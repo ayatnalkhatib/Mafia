@@ -10,6 +10,9 @@
 
 <body>
 <div id="narrator"></div>
+    <button type="button" id="soundToggle">
+    🔇 Enable Sound
+    </button>
 
     <section id="opening" class="mafiagame">
         
@@ -109,6 +112,7 @@
     </div>
     <h3 class="players-title">Players Joined:</h3>
     <ul id="playerList"></ul>
+    <p id="lobbyStatus"></p>
     <button id="startGameBtn" type="button">Start Game</button>
 </section>
 
@@ -123,6 +127,7 @@
     <section id="gametime" class="mafiagame">
         <h2>Introduce yourself to the family — just your name, not your business.</h2>
         <div id="chatboxes">
+            <div id="chatFeed"></div>
             <form id="playerschatform">
                 <input type="text" id="chat-input" placeholder="Type your message..." autocomplete="off" />
                 <button type="submit">Send</button> 

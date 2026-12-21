@@ -1,23 +1,36 @@
-// main.js
-// Owns: player name generation/storage, page wiring, form validation,
-// Firebase room create/join, and game-start / role-assignment logic.
-// Depends on hidesection() and generateroomcode() from switchsec.js.
 
-import { db } from './firebase-config.js';
-console.log('main.js loaded: Firebase connected');
-import { ref, set, get, update, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-// All narrator text for the Harry Potter storyline, in one place so it's
-// easy to find and edit without hunting through game logic.
+import { db } from "./firebase-config.js";
+
+import {
+  ref,
+  set,
+  get,
+  update,
+  onValue,
+  push,
+  runTransaction
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+
+// STORYLINES
+
 const storylines = {
   story1: {
     title: "Hogwarts Under Shadow",
+
     intro: "Welcome, students, to another magical term at Hogwarts! I'm Albus, Head of the Wizards' Room. This year's competition for the Wizard's Cup promises to be intense. Before we begin, kindly introduce yourselves — just your name and a fun fact (but don't reveal your role!).",
+
     nightBegins: "The stars shine over the castle as everyone returns to their dormitories. The halls of Hogwarts fall silent…",
-    mafiaWake: "The Shadow, wake up.. You belong to a secret group seeking to take control of Hogwarts from the shadows. Work together and select one target for tonight. Keep it quiet. Hogwarts is always listening... Now, The Shadow — return to your chambers.",
+
+    mafiaWake: "The Shadow, wake up. You belong to a secret group seeking to take control of Hogwarts from the shadows. Work together and select one target for tonight. Keep it quiet. Hogwarts is always listening... Now, The Shadow — return to your chambers.",
+
     doctorWake: "Healer, awaken. Someone's life may be in danger. Use your knowledge of protective charms to shield a student tonight. You may choose yourself — but choose wisely. Thank you, Healer. Please return to your dormitory.",
+
     policeWake: "Guard, awaken. Dark activity stirs in Hogwarts. Use your enchanted tools to investigate one student quietly. We'll let you know if you've sensed hidden allegiance. Thank you. Please return to your office quietly.",
+
     morning: "A new day dawns over Hogwarts. Strange things may have happened overnight… everyone, gather in the Great Hall.",
+
     deathMessages: [
       "{playerName} was found unconscious near the Forbidden Forest. A duel gone wrong, perhaps?",
       "The Whomping Willow thrashed violently last night — and sadly, {playerName} was caught in its path.",
@@ -28,470 +41,1713 @@ const storylines = {
       "An enchanted message was found: 'One has fallen.' Sadly, it was {playerName}.",
       "The Marauder's Map lost a dot. {playerName} is missing — and presumed out of the game."
     ],
+
     noDeath: "Excellent news! The school is safe tonight thanks to quick thinking and well-placed protective charms.",
+
     votingPrompt: "Now it's time to discuss. Who among us is hiding secrets? You have 5 minutes to share suspicions and cast your votes. Trust your instincts — but remember, mistakes can cost us friends.",
+
     votedWasMafia: "Bravo! We've caught a secret saboteur — {playerName} was working against Hogwarts all along!",
+
     votedNotMafia: "Oh no… {playerName} was not working against us. We've lost one of our own.",
+
     mafiaWinMsg: "The secret group has overpowered the guardians of Hogwarts. The castle has fallen into unrest… and the Wizard's Cup is lost to darkness.",
+
     villagerWinMsg: "Hogwarts stands strong! Thanks to your courage and teamwork, those working in the shadows have been uncovered and expelled. Peace returns to the castle."
   }
 };
 
-// Fills a role list to match the number of players.
-// Ratio: ~1 Shadow (mafia) per 4 players, exactly 1 Healer, 1 Guard,
-// everyone else is a plain Wizard (the villager/filler role).
-function buildRoleList(numPlayers) {
-  const numMafia = Math.max(1, Math.floor(numPlayers / 4));
-  const roles = [];
-  for (let i = 0; i < numMafia; i++) roles.push('The Shadow');
-  roles.push('Healer');
-  roles.push('Guard');
-  while (roles.length < numPlayers) roles.push('Wizard');
-  return roles;
+
+// PLAYER INFORMATION
+
+const $ = (id) => document.getElementById(id);
+
+const playerId =
+  localStorage.getItem("mafiaPlayerId") ||
+  (
+    globalThis.crypto?.randomUUID
+      ? crypto.randomUUID().replaceAll("-", "")
+      : "player" + Date.now() +
+        Math.random().toString(36).slice(2)
+  );
+
+localStorage.setItem("mafiaPlayerId", playerId);
+
+
+function generateName() {
+  const names = [
+    "Mystic",
+    "Shadow",
+    "Aurora",
+    "Crimson",
+    "Blaze",
+    "Twilight",
+    "Stellar",
+    "Enchanted",
+    "Phoenix",
+    "Luminous"
+  ];
+
+  const randomName =
+    names[Math.floor(Math.random() * names.length)];
+
+  const number =
+    Math.floor(1000 + Math.random() * 9000);
+
+  return randomName + number;
 }
 
-// Fisher-Yates shuffle — standard way to randomize an array in place
-// without bias toward any particular ordering.
-function shuffleArray(array) {
-  const arr = [...array];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
-// ---------------------------------------------------------------
-// Database layout (what lives where)
-//   rooms/{code}            public: host, phase, players{name,alive}, morning
-//   roles/{code}/{id}       each player's secret role (only the host reads all)
-//   actions/{code}/...      night choices (shadow votes, healer, guard)
-//   results/{code}/{id}     private night results (the Guard's investigation)
-// Players only listen to the public room node plus their own role/result,
-// so nobody's screen ever receives anyone else's role.
-// ---------------------------------------------------------------
-
-let myRole = null;
-let revealShown = false;
-let lastRenderedPhase = null;
-let latestRoom = null;
-let latestResult = null;
-let resolvingNight = false;
-
-// Host-only: assigns one role per player, then moves to night after the reveal.
-async function assignRolesAndStart(roomCode) {
-  try {
-    const snapshot = await get(ref(db, `rooms/${roomCode}/players`));
-    const players = snapshot.val() || {};
-    const playerIds = Object.keys(players);
-
-    if (playerIds.length < 3) {
-      alert("You need at least 3 players to start (Shadow, Healer, Guard).");
-      return;
-    }
-
-    const roles = shuffleArray(buildRoleList(playerIds.length));
-
-    const updates = {};
-    playerIds.forEach((id, index) => {
-      updates[`roles/${roomCode}/${id}`] = roles[index];
-      updates[`rooms/${roomCode}/players/${id}/alive`] = true;
-    });
-    updates[`actions/${roomCode}`] = null;
-    updates[`results/${roomCode}`] = null;
-    updates[`rooms/${roomCode}/morning`] = null;
-    updates[`rooms/${roomCode}/phase`] = 'reveal';
-    await update(ref(db), updates);
-
-    // Give everyone time to read their role, then start the first night.
-    setTimeout(() => {
-      update(ref(db, `rooms/${roomCode}`), { phase: 'night' });
-    }, 10000);
-  } catch (error) {
-    console.error("Failed to assign roles:", error);
-    alert("Something went wrong starting the game.");
-  }
-}
-
-// Each client listens to only its own role.
-function listenForOwnRole(roomCode) {
-  const myId = loadName();
-
-  onValue(ref(db, `roles/${roomCode}/${myId}`), (snapshot) => {
-    const role = snapshot.val();
-    if (!role) return;
-    myRole = role;
-    if (revealShown) return;
-    revealShown = true;
-
-    const story = storylines.story1;
-    const playerRoleEl = document.getElementById('playerRole');
-    if (playerRoleEl) playerRoleEl.textContent = role;
-    const storyInfoEl = document.getElementById('storylineDisplay');
-    if (storyInfoEl) storyInfoEl.textContent = story.title;
-    const msgEl = document.getElementById('gameMessage');
-    if (msgEl) msgEl.textContent = story.intro;
-
-    hidesection('showtime');
-  });
-}
-
-// Private night results (the Guard's investigation answer).
-function listenForResults(roomCode) {
-  const myId = loadName();
-  onValue(ref(db, `results/${roomCode}/${myId}`), (snapshot) => {
-    latestResult = snapshot.val();
-    const resultEl = document.getElementById('nightResult');
-    if (resultEl && latestResult) resultEl.textContent = latestResult;
-  });
-}
-
-// Everyone listens to the public room node and reacts when the phase changes.
-function listenForRoom(roomCode) {
-  onValue(ref(db, `rooms/${roomCode}`), (snapshot) => {
-    const room = snapshot.val();
-    if (!room) return;
-    latestRoom = room;
-
-    if (room.phase === lastRenderedPhase) return;
-    lastRenderedPhase = room.phase;
-
-    if (room.phase === 'night') renderNight(roomCode, room);
-    if (room.phase === 'morning') renderMorning(room);
-  });
-}
-
-function makeEl(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-
-function renderNight(roomCode, room) {
-  const story = storylines.story1;
-  const myId = loadName();
-  const me = (room.players || {})[myId];
-  const container = document.getElementById('gamestart');
-  container.innerHTML = '';
-
-  container.appendChild(makeEl('h2', 'Night falls'));
-
-  if (!me || !me.alive) {
-    container.appendChild(makeEl('p', 'You are out of the game. Stay silent and watch the night unfold…'));
-    hidesection('gamestart');
-    return;
-  }
-
-  const actions = {
-    'The Shadow': { wake: story.mafiaWake, path: `actions/${roomCode}/shadow/${myId}`, canTargetSelf: false },
-    'Healer': { wake: story.doctorWake, path: `actions/${roomCode}/healer`, canTargetSelf: true },
-    'Guard': { wake: story.policeWake, path: `actions/${roomCode}/guard`, canTargetSelf: false }
-  };
-  const myAction = actions[myRole];
-
-  if (!myAction) {
-    container.appendChild(makeEl('p', story.nightBegins));
-    container.appendChild(makeEl('p', 'Close your eyes. Wait for morning…'));
-    hidesection('gamestart');
-    return;
-  }
-
-  container.appendChild(makeEl('p', myAction.wake));
-  const list = makeEl('div', null, 'targetlist');
-
-  Object.entries(room.players || {})
-    .filter(([id, p]) => p.alive && (myAction.canTargetSelf || id !== myId))
-    .forEach(([id, p]) => {
-      const btn = makeEl('button', p.name, 'targetbtn');
-      btn.type = 'button';
-      btn.addEventListener('click', () => {
-        set(ref(db, myAction.path), id).then(() => {
-          list.querySelectorAll('.targetbtn').forEach(b => { b.disabled = true; });
-          btn.classList.add('selected');
-          container.appendChild(makeEl('p', 'Choice locked in. Wait for morning…'));
-        });
-      });
-      list.appendChild(btn);
-    });
-
-  container.appendChild(list);
-  hidesection('gamestart');
-}
-
-function renderMorning(room) {
-  const story = storylines.story1;
-  const container = document.getElementById('gamestart');
-  container.innerHTML = '';
-
-  container.appendChild(makeEl('h2', 'Morning'));
-  container.appendChild(makeEl('p', story.morning));
-
-  const m = room.morning || {};
-  const outcome = m.victimName
-    ? story.deathMessages[m.msgIndex % story.deathMessages.length].replace('{playerName}', m.victimName)
-    : story.noDeath;
-  container.appendChild(makeEl('p', outcome));
-
-  const resultEl = makeEl('p', latestResult || '', 'nightresult');
-  resultEl.id = 'nightResult';
-  container.appendChild(resultEl);
-
-  hidesection('gamestart');
-}
-
-// Host-only: watches the night actions and resolves the night once every
-// living special role has chosen.
-function listenForActionsAsHost(roomCode) {
-  onValue(ref(db, `actions/${roomCode}`), async (snapshot) => {
-    if (!latestRoom || latestRoom.phase !== 'night' || resolvingNight) return;
-
-    const actions = snapshot.val() || {};
-    const rolesSnap = await get(ref(db, `roles/${roomCode}`));
-    const roles = rolesSnap.val() || {};
-    const players = latestRoom.players || {};
-
-    const alive = Object.keys(players).filter(id => players[id].alive);
-    const aliveWith = (r) => alive.filter(id => roles[id] === r);
-
-    const shadows = aliveWith('The Shadow');
-    const guards = aliveWith('Guard');
-    const healers = aliveWith('Healer');
-
-    const shadowVotes = Object.entries(actions.shadow || {})
-      .filter(([id]) => shadows.includes(id))
-      .map(([, target]) => target);
-
-    if (shadowVotes.length < shadows.length) return;
-    if (healers.length && !actions.healer) return;
-    if (guards.length && !actions.guard) return;
-
-    resolvingNight = true;
-    try {
-      // Most-voted target wins; ties are broken at random.
-      const tally = {};
-      shadowVotes.forEach(t => { tally[t] = (tally[t] || 0) + 1; });
-      const top = Math.max(...Object.values(tally));
-      const tied = Object.keys(tally).filter(t => tally[t] === top);
-      const victim = tied[Math.floor(Math.random() * tied.length)];
-      const saved = actions.healer === victim;
-
-      const updates = {};
-      if (!saved) updates[`rooms/${roomCode}/players/${victim}/alive`] = false;
-
-      if (guards.length && actions.guard) {
-        const suspect = actions.guard;
-        const verdict = roles[suspect] === 'The Shadow' ? 'is' : 'is not';
-        updates[`results/${roomCode}/${guards[0]}`] =
-          `Your enchanted tools reveal that ${players[suspect].name} ${verdict} one of The Shadow.`;
-      }
-
-      updates[`rooms/${roomCode}/morning`] = {
-        victimName: saved ? null : players[victim].name,
-        msgIndex: Math.floor(Math.random() * storylines.story1.deathMessages.length)
-      };
-      updates[`actions/${roomCode}`] = null;
-      updates[`rooms/${roomCode}/phase`] = 'morning';
-
-      await update(ref(db), updates);
-    } catch (error) {
-      console.error("Failed to resolve the night:", error);
-    } finally {
-      resolvingNight = false;
-    }
-  });
-}
-
-const NAME_ADJECTIVES = ["Mystic", "Endeavor", "Candor", "Cogent", "Brood", "Comely", "Elegant", "Incognito", "Bucolic", "Cognizant", "Claggy", "Epitome", "Tectonic", "Delicacy", "Vicinal", "Boffola", "Nougat", "Rigorous", "Vortex", "Scrupulous", "Languish", "Elicit", "Whimsical", "Argute", "Vehement", "Fipple", "Ortanique", "Panacea", "Tranquility", "Galactic", "Ethereal", "Orectic", "Fankle", "Canorous", "Elixir", "Neon", "Glitter", "Petals", "Cherish", "Lavender", "Spirit", "Blossom", "Shine", "Fantasy", "Crew", "Breeze", "Lavish", "Peach", "Pear", "Velvet", "Gem", "Bliss", "Toffee", "Pearl", "Splash", "Cherub", "Maven", "Fern", "Venus", "Dew", "Diva", "Lime", "Titan", "Aurora", "Magma", "Optimal", "Tango", "Dazzle", "Mighty", "Stellar", "Bingo", "Everly", "Dulcet", "Palette", "Vintage", "Raw", "Lad", "Revive", "Musing", "Scintilla", "Opulent", "Squidgy", "Zenith", "Vista", "Rejoice", "Eva", "Dimple", "Soothe", "Alluring", "Armor", "Beatific", "Ignite", "Classic", "Blaze", "Jazz", "Amigo", "Nugget", "Dawn", "Twilight", "Flora", "Harmony", "Acme", "Blush", "Tinge", "Hue", "Crimson", "Bloom", "Crest", "Burgeon", "Aquiver", "Aesthetic", "Mellifluous", "Pavonine", "Nesh", "Luculent", "Effable", "Demure", "Lissome", "Loquacious", "Petrichor", "Eloquence", "Languor", "Renaissance", "Elision", "Deasil", "Vivacious", "Epoch", "Limerence", "Kylie", "Ineffable", "Epiphany", "Pristine", "Radiant", "Sublime", "Brisk", "Vellichor", "Euphoria", "Agility", "Evanescent", "Symphony", "Alacrity", "Astonish", "Caprice", "Classy", "Ecstasy", "Tenacity", "Flowing", "Juvenescent", "Dazzling", "Efflorescence", "Feisty", "Kindred", "Jovial", "Hilarity", "Mellow", "Pacify", "Serendipity", "Phosphenes", "Quietude", "Ravel", "Quaint", "Cuddle", "Quadrivium", "Susurrous", "Piquancy", "Spellbound", "Saunter", "Ripple", "Gossamer", "Lagniappe", "Wafture", "Harbinger", "Lagoon", "Supine", "Lilt", "Scenic", "Wherewithal", "Sibilance", "Redolent", "Tender", "Moiety", "Cynosure", "Vestigial", "Offing", "Endearing", "Captivate", "Adorable", "Intrepid", "Audacious", "Lovable", "Spellbind", "Lovely", "Appealing", "Bonzer", "Delight", "Winsome", "Charm", "Valiant", "Enrapture", "Enchant", "Engross", "Dinky", "Bonny", "Tweet", "Supreme", "Sunshine", "Pretty", "Beautify", "Adorn", "Embellish", "Smarten", "Prink", "Endear", "Alpha", "Success", "Intense", "Zen", "Angelic", "Epic", "Bright", "Gentle", "Avian", "Little", "Royal", "Aerial", "Cool", "Fresh", "Real", "Terrific", "Superior", "Swaggy", "Magnificent", "Luminous", "Brilliant", "Stylish", "Ideal", "Ace", "Exemplary", "Utopian", "Glory", "Pleasing", "Astounding", "Superb", "Wondrous", "Bracing", "Ravish", "Frosty", "Scenic"];
-
-function generatename() {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890';
-  const randWord = NAME_ADJECTIVES[Math.floor(Math.random() * NAME_ADJECTIVES.length)];
-  const randSuffix = Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-  return randWord + randSuffix;
-}
-
-function saveName(name) {
-  localStorage.setItem('playerName', name);
-}
 
 function loadName() {
-  return localStorage.getItem('playerName') || generatename();
+  let name = localStorage.getItem("playerName");
+
+  if (!name) {
+    name = generateName();
+    localStorage.setItem("playerName", name);
+  }
+
+  return name;
 }
 
-function setupNameInput() {
-  const nameInput = document.getElementById('name');
-  if (!nameInput) return;
 
-  const name = loadName();
-  saveName(name); // persist it so later loadName() calls return the same ID
-  nameInput.value = name;
-  nameInput.addEventListener('input', () => saveName(nameInput.value));
+function saveName(name) {
+  localStorage.setItem("playerName", name);
 }
 
-// Keeps the lobby's player list updated live for everyone in the room
-function listenForPlayers(roomCode) {
-  const playersRef = ref(db, `rooms/${roomCode}/players`);
 
-  onValue(playersRef, (snapshot) => {
-    const players = snapshot.val() || {};
-    const playerList = document.getElementById('playerList');
-    if (!playerList) return;
+// GAME STATE
 
-    playerList.innerHTML = '';
-    Object.values(players).forEach((player) => {
-      const li = document.createElement('li');
-      li.textContent = player.name;
-      playerList.appendChild(li);
-    });
+let currentRoomCode = null;
+let currentRoom = null;
+let myRole = null;
+let isHost = false;
+
+let roomListener = null;
+let roleListener = null;
+let resultListener = null;
+
+let processing = false;
+let lastPhase = null;
+let currentInvestigation = null;
+
+const roomPath = (path) => ref(db, path);
+
+
+function getStory() {
+  return storylines[currentRoom?.storyline || "story1"];
+}
+
+
+function livingPlayers() {
+  return Object.entries(currentRoom?.players || {})
+    .filter(([, player]) => player.alive);
+}
+
+
+function getPlayerName(id) {
+  return currentRoom?.players?.[id]?.name ||
+    "Unknown Player";
+}
+
+
+function timeRemaining() {
+  return Math.max(
+    0,
+    (currentRoom?.deadline || 0) - Date.now()
+  );
+}
+
+
+// GAME SOUND EFFECTS
+
+
+const gameSounds = {
+  opening: new Audio("assets/sounds/night-horror.mp3"),
+  night: new Audio("assets/sounds/night-horror.mp3"),
+  morning: new Audio("assets/sounds/morning.mp3"),
+  vote: new Audio("assets/sounds/voting.wav"),
+  finished: new Audio("assets/sounds/winner.mp3")
+};
+
+// Sound settings
+let soundEnabled = false;
+let currentSoundPhase = "opening";
+
+// Opening music repeats
+gameSounds.opening.loop = true;
+
+// Set volume
+Object.values(gameSounds).forEach((sound) => {
+  sound.volume = 0.3;
+  sound.preload = "auto";
+});
+
+// Stop all sounds
+function stopGameSounds() {
+  Object.values(gameSounds).forEach((sound) => {
+    sound.pause();
+    sound.currentTime = 0;
   });
 }
 
-// Tracks which room this browser is currently in, set once
-// Create or Join succeeds. Needed so the Start Game button knows
-// which room to assign roles for.
-let currentRoomCode = null;
+// Play the sound for the current game phase
+function playGameSound(phase) {
+  currentSoundPhase = phase;
 
-document.addEventListener('DOMContentLoaded', () => {
-  setupNameInput();
+  stopGameSounds();
 
-  const nameDisplay = document.getElementById('lobbyName');
-  if (nameDisplay) nameDisplay.textContent = loadName();
+  if (!soundEnabled) return;
 
-  // Join / Create / Back navigation is wired in switchsec.js
-  // (no Firebase dependency), so it is intentionally not repeated here.
+  const sound = gameSounds[phase];
 
-  // Create-game button
-  // NOTE: this is a plain <button>, not inside a <form> that submits,
-  // so we listen for 'click', not 'submit'.
-  const createButton = document.getElementById('createButton');
-  if (createButton) {
-    createButton.addEventListener('click', (e) => {
-      e.preventDefault();
+  if (!sound) return;
 
-      const accessCode = document.getElementById('createcode')?.value.trim();
-      const gameType = document.querySelector('input[name="gameType"]:checked')?.value;
-      const numPlayers = parseInt(document.getElementById('howmanyplayers')?.value, 10);
-      const storyline = document.querySelector('input[name="storyline"]:checked')?.value;
+  sound.play().catch((error) => {
+    console.log("Audio playback unavailable:", error.message);
+  });
+}
 
-      if (!gameType) {
-        alert("Please select Public or Private.");
-        return;
-      }
-      if (isNaN(numPlayers) || numPlayers < 7 || numPlayers > 20) {
-        alert("Please enter a number of players between 7 and 20.");
-        return;
-      }
-      if (!storyline) {
-        alert("Please choose a storyline.");
-        return;
-      }
+// Update the sound button
+function updateSoundButton() {
+  const button = document.getElementById("soundToggle");
 
-      console.log("Create clicked:", { accessCode, gameType, numPlayers, storyline });
+  if (!button) return;
 
-      if (!accessCode) {
-        alert("No room code was generated. Go back and press Create again.");
-        return;
-      }
+  button.textContent = soundEnabled
+    ? "🔊 Sound On"
+    : "🔇 Sound Off";
 
-      // If Firebase never answers (wrong databaseURL, database not created),
-      // set() just waits forever with no error, so warn after 8 seconds.
-      const dbTimeout = setTimeout(() => {
-        alert("Can’t reach the database. Check that the Realtime Database exists and that databaseURL in firebase-config.js is correct.");
-      }, 8000);
+  button.setAttribute("aria-pressed", String(soundEnabled));
+}
 
-      // Write the room to Firebase, then add the host as the first player
-      const roomRef = ref(db, 'rooms/' + accessCode);
+// Turn sound on or off
+function toggleGameSound() {
+  soundEnabled = !soundEnabled;
 
-      set(roomRef, {
-        gameType: gameType,
-        numPlayers: numPlayers,
-        storyline: storyline,
-        phase: "lobby",
-        host: loadName(),
-        players: {}
-      }).then(() => {
-        const hostId = loadName();
-        return update(ref(db, `rooms/${accessCode}/players/${hostId}`), {
-          name: hostId,
-          role: null,
-          alive: true
-        });
-      }).then(() => {
-        clearTimeout(dbTimeout);
-        console.log("Room created in Firebase:", accessCode);
-        currentRoomCode = accessCode;
-        hidesection('lobby');
-        listenForPlayers(accessCode);
-        listenForOwnRole(accessCode);
-        listenForResults(accessCode);
-        listenForRoom(accessCode);
-        listenForActionsAsHost(accessCode);
-      }).catch((error) => {
-        clearTimeout(dbTimeout);
-        console.error("Failed to create room:", error);
-        alert("Something went wrong creating the room.");
-      });
+  updateSoundButton();
+
+  if (soundEnabled) {
+    playGameSound(currentRoom?.phase || "opening");
+  } else {
+    stopGameSounds();
+  }
+}
+
+// Set up sound controls when the page loads
+document.addEventListener("DOMContentLoaded", () => {
+  const soundButton = document.getElementById("soundToggle");
+
+  if (soundButton) {
+    soundButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleGameSound();
     });
   }
 
-  // Start game button — host only, in practice, since only whoever is
-  // looking at the lobby with the button visible will click it.
-  const startBtn = document.getElementById('startGameBtn');
-  if (startBtn) {
-    startBtn.addEventListener('click', async () => {
-      if (!currentRoomCode) {
-        alert("You’re not in a room yet.");
-        return;
-      }
-      const hostSnap = await get(ref(db, `rooms/${currentRoomCode}/host`));
-      if (hostSnap.val() !== loadName()) {
-        alert("Only the host can start the game.");
-        return;
-      }
-      assignRolesAndStart(currentRoomCode);
+  updateSoundButton();
+
+  // Try playing opening music automatically.
+  gameSounds.opening.play()
+    .then(() => {
+      soundEnabled = true;
+      currentSoundPhase = "opening";
+      updateSoundButton();
+    })
+    .catch(() => {
+      // Some browsers require user interaction first.
+      console.log("Opening music waiting for user interaction.");
+
+      soundEnabled = false;
+      updateSoundButton();
     });
+});
+
+// ROLE ASSIGNMENT
+
+function buildRoleList(numberOfPlayers) {
+  const mafiaCount = Math.max(
+    1,
+    Math.floor(numberOfPlayers / 4)
+  );
+
+  const roles = [];
+
+  for (let i = 0; i < mafiaCount; i++) {
+    roles.push("The Shadow");
   }
 
-  // Join a private room by code
-  // A native Enter keypress inside this form already fires 'submit',
-  // so this one listener handles both the button click and Enter.
-  const privateForm = document.getElementById('privateForm');
-  if (privateForm) {
-    privateForm.addEventListener('submit', (e) => {
-      e.preventDefault();
+  roles.push("Healer");
+  roles.push("Guard");
 
-      const enteredCode = document.getElementById('roomcode')?.value.trim();
-      if (!enteredCode) {
-        alert("Please enter a room code.");
-        return;
-      }
+  while (roles.length < numberOfPlayers) {
+    roles.push("Wizard");
+  }
 
-      const roomRef = ref(db, 'rooms/' + enteredCode);
+  return shuffleArray(roles);
+}
 
-      get(roomRef).then((snapshot) => {
-        if (!snapshot.exists()) {
-          alert("Room not found. Check the code and try again.");
+
+function shuffleArray(array) {
+  const shuffled = [...array];
+
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+
+    [shuffled[i], shuffled[j]] = [
+      shuffled[j],
+      shuffled[i]
+    ];
+  }
+
+  return shuffled;
+}
+
+
+// SCREEN HELPERS
+
+function createElement(tag, text, className) {
+  const element = document.createElement(tag);
+
+  if (text !== undefined) {
+    element.textContent = text;
+  }
+
+  if (className) {
+    element.className = className;
+  }
+
+  return element;
+}
+
+
+function addElement(parent, tag, text, className) {
+  const element = createElement(
+    tag,
+    text,
+    className
+  );
+
+  parent.appendChild(element);
+
+  return element;
+}
+
+
+function createButton(parent, text, callback) {
+  const button = addElement(
+    parent,
+    "button",
+    text,
+    "targetbtn"
+  );
+
+  button.type = "button";
+  button.addEventListener("click", callback);
+
+  return button;
+}
+
+
+
+// CREATE GAME
+
+async function createGame() {
+  console.log("Create Game button clicked!");
+
+  const gameType = document.querySelector(
+    'input[name="gameType"]:checked'
+  )?.value;
+
+  const numPlayers = Number(
+    $("howmanyplayers").value
+  );
+
+  const storyline = document.querySelector(
+    'input[name="storyline"]:checked'
+  )?.value;
+
+  const codeInput = $("createcode");
+
+  let roomCode =
+    codeInput.value.trim().toUpperCase();
+
+  if (!gameType) {
+    alert("Please choose Public or Private.");
+    return;
+  }
+
+  if (
+    !Number.isInteger(numPlayers) ||
+    numPlayers < 7 ||
+    numPlayers > 20
+  ) {
+    alert("Please choose between 7 and 20 players.");
+    return;
+  }
+
+  if (!storyline) {
+    alert("Please select a storyline.");
+    return;
+  }
+
+  if (!roomCode) {
+    roomCode = Math.random()
+      .toString(36)
+      .substring(2, 8)
+      .toUpperCase();
+
+    codeInput.value = roomCode;
+  }
+
+  const button = $("createButton");
+
+  button.disabled = true;
+  button.textContent = "Creating Room...";
+
+  try {
+    const result = await runTransaction(
+      roomPath(`rooms/${roomCode}`),
+
+      (existingRoom) => {
+        if (existingRoom !== null) {
           return;
         }
 
-        const playerId = loadName();
-        return update(ref(db, `rooms/${enteredCode}/players/${playerId}`), {
-          name: playerId,
-          role: null,
-          alive: true
-        }).then(() => {
-          currentRoomCode = enteredCode;
-          hidesection('lobby');
-          listenForPlayers(enteredCode);
-          listenForOwnRole(enteredCode);
-          listenForResults(enteredCode);
-          listenForRoom(enteredCode);
-        });
-      }).catch((error) => {
-        console.error("Failed to join room:", error);
-        alert("Something went wrong joining the room.");
-      });
-    });
+        return {
+          host: playerId,
+          gameType,
+          numPlayers,
+          storyline,
+          phase: "lobby",
+          round: 0,
+
+          players: {
+            [playerId]: {
+              name: loadName(),
+              alive: true
+            }
+          }
+        };
+      },
+
+      { applyLocally: false }
+    );
+
+    if (!result.committed) {
+      alert(
+        "Room code already exists. Please try again."
+      );
+      return;
+    }
+
+    console.log(
+      "Room successfully created:",
+      roomCode
+    );
+
+    connectToRoom(roomCode);
+
+  } catch (error) {
+    console.error(
+      "Firebase room creation error:",
+      error
+    );
+
+    alert(
+      "Could not create room.\n\n" +
+      error.message
+    );
+
+  } finally {
+    button.disabled = false;
+    button.textContent = "Create Game";
   }
+}
+
+
+// JOIN GAME
+
+async function joinGame(roomCode) {
+  roomCode = roomCode.trim().toUpperCase();
+
+  if (!roomCode) {
+    alert("Please enter a room code.");
+    return;
+  }
+
+  try {
+    const snapshot = await get(
+      roomPath(`rooms/${roomCode}`)
+    );
+
+    if (!snapshot.exists()) {
+      alert("Room not found.");
+      return;
+    }
+
+    const room = snapshot.val();
+
+    if (room.phase !== "lobby") {
+      alert("This game has already started.");
+      return;
+    }
+
+    const playerCount = Object.keys(
+      room.players || {}
+    ).length;
+
+    if (
+      playerCount >= room.numPlayers &&
+      !room.players?.[playerId]
+    ) {
+      alert("This room is full.");
+      return;
+    }
+
+    await set(
+      roomPath(
+        `rooms/${roomCode}/players/${playerId}`
+      ),
+
+      {
+        name: loadName(),
+        alive: true
+      }
+    );
+
+    connectToRoom(roomCode);
+
+  } catch (error) {
+    console.error("Join error:", error);
+
+    alert(
+      "Could not join the room.\n\n" +
+      error.message
+    );
+  }
+}
+
+
+// CONNECT TO FIREBASE ROOM
+
+function disconnectListeners() {
+  if (roomListener) roomListener();
+  if (roleListener) roleListener();
+  if (resultListener) resultListener();
+
+  roomListener = null;
+  roleListener = null;
+  resultListener = null;
+}
+
+
+function connectToRoom(roomCode) {
+  disconnectListeners();
+
+  currentRoomCode = roomCode;
+  currentRoom = null;
+  myRole = null;
+  lastPhase = null;
+  currentInvestigation = null;
+
+  roomListener = onValue(
+    roomPath(`rooms/${roomCode}`),
+
+    (snapshot) => {
+      const room = snapshot.val();
+
+      if (!room) {
+        alert("This room no longer exists.");
+        disconnectListeners();
+        currentRoomCode = null;
+        currentRoom = null;
+        hidesection("opening");
+        return;
+      }
+
+      const previousPhase = currentRoom?.phase;
+
+      currentRoom = room;
+      isHost = room.host === playerId;
+
+      if (
+        previousPhase !== room.phase ||
+        room.phase === "lobby" ||
+        room.phase === "discussion"
+      ) {
+        renderGame();
+      }
+    },
+
+    (error) => {
+      console.error("Room listener error:", error);
+      alert("Could not load room: " + error.message);
+    }
+  );
+
+  roleListener = onValue(
+    roomPath(
+      `roles/${roomCode}/${playerId}`
+    ),
+
+    (snapshot) => {
+      myRole = snapshot.val();
+
+      if (currentRoom?.phase === "reveal") {
+        renderGame();
+      }
+    },
+
+    (error) => {
+      console.error("Role listener error:", error);
+    }
+  );
+
+  resultListener = onValue(
+    roomPath(
+      `results/${roomCode}/${playerId}`
+    ),
+
+    (snapshot) => {
+      currentInvestigation = snapshot.val();
+
+      if (currentRoom?.phase === "morning") {
+        renderMorning();
+      }
+    },
+
+    (error) => {
+      console.error(
+        "Investigation listener error:",
+        error
+      );
+    }
+  );
+}
+
+
+// WAITING ROOM
+
+function renderLobby() {
+  hidesection("lobby");
+
+  $("createcode").value = currentRoomCode;
+
+  if (document.activeElement !== $("name")) {
+    $("name").value = loadName();
+  }
+
+  const playerList = $("playerList");
+
+  playerList.innerHTML = "";
+
+  Object.entries(
+    currentRoom.players || {}
+  ).forEach(([id, player]) => {
+    const item = document.createElement("li");
+
+    item.textContent =
+      player.name +
+      (id === currentRoom.host ? " (Host)" : "");
+
+    playerList.appendChild(item);
+  });
+
+  const playerCount = Object.keys(
+    currentRoom.players || {}
+  ).length;
+
+  let lobbyStatus = $("lobbyStatus");
+
+  if (!lobbyStatus) {
+    lobbyStatus = document.createElement("p");
+
+    lobbyStatus.id = "lobbyStatus";
+
+    playerList.insertAdjacentElement(
+      "afterend",
+      lobbyStatus
+    );
+  }
+
+  lobbyStatus.textContent =
+    `${playerCount} / ${currentRoom.numPlayers} players joined`;
+
+  $("startGameBtn").style.display =
+    isHost ? "block" : "none";
+}
+
+
+// START GAME
+
+async function startGame() {
+  if (!isHost) {
+    alert("Only the host can start the game.");
+    return;
+  }
+
+  if (currentRoom.phase !== "lobby") return;
+
+  const players = Object.keys(
+    currentRoom.players || {}
+  );
+
+  if (players.length < 7) {
+    alert("At least 7 players are needed.");
+    return;
+  }
+
+  const roles = buildRoleList(players.length);
+
+  const updates = {};
+
+  players.forEach((id, index) => {
+    updates[
+      `roles/${currentRoomCode}/${id}`
+    ] = roles[index];
+
+    updates[
+      `rooms/${currentRoomCode}/players/${id}/alive`
+    ] = true;
+  });
+
+  updates[
+    `rooms/${currentRoomCode}/phase`
+  ] = "reveal";
+
+  updates[
+    `rooms/${currentRoomCode}/round`
+  ] = 1;
+
+  updates[
+    `rooms/${currentRoomCode}/deadline`
+  ] = Date.now() + 10000;
+
+  try {
+    await update(ref(db), updates);
+
+  } catch (error) {
+    console.error("Start game error:", error);
+
+    alert(
+      "Could not start the game.\n\n" +
+      error.message
+    );
+  }
+}
+
+
+// ROLE REVEAL
+
+function renderRoleReveal() {
+  hidesection("showtime");
+
+  const story = getStory();
+
+  $("storylineDisplay").textContent =
+    story.title;
+
+  $("gameMessage").textContent =
+    story.intro;
+
+  $("playerRole").textContent =
+    myRole || "Loading your role...";
+}
+
+
+// PLAYER TARGET SELECTION
+
+function renderTargets(
+  container,
+  destination,
+  allowSelf,
+  excludedIds = []
+) {
+  const list = addElement(
+    container,
+    "div",
+    undefined,
+    "targetlist"
+  );
+
+  livingPlayers()
+    .filter(([id]) => {
+      if (!allowSelf && id === playerId) {
+        return false;
+      }
+
+      return !excludedIds.includes(id);
+    })
+
+    .forEach(([id, player]) => {
+      createButton(
+        list,
+        player.name,
+
+        async () => {
+          try {
+            await set(
+              roomPath(destination),
+              id
+            );
+
+            list.querySelectorAll(
+              "button"
+            ).forEach((button) => {
+              button.disabled = true;
+            });
+
+            addElement(
+              container,
+              "p",
+              "Your choice has been submitted."
+            );
+
+          } catch (error) {
+            console.error(
+              "Target selection error:",
+              error
+            );
+
+            alert(
+              "Could not submit your choice."
+            );
+          }
+        }
+      );
+    });
+}
+
+
+// NIGHT
+
+function renderNight() {
+  hidesection("gamestart");
+
+  const container = $("gamestart");
+  const story = getStory();
+
+  container.innerHTML = "";
+
+  addElement(
+    container,
+    "h2",
+    `Night ${currentRoom.round}`
+  );
+
+  if (currentRoom.announcement) {
+    addElement(
+      container,
+      "p",
+      currentRoom.announcement,
+      "nightresult"
+    );
+  }
+
+  addElement(
+    container,
+    "p",
+    story.nightBegins
+  );
+
+  const me =
+    currentRoom.players?.[playerId];
+
+  if (!me?.alive) {
+    addElement(
+      container,
+      "p",
+      "You have been eliminated. Wait for the next round."
+    );
+
+    return;
+  }
+
+  const base =
+    `actions/${currentRoomCode}/${currentRoom.round}`;
+
+  if (myRole === "The Shadow") {
+    addElement(
+      container,
+      "p",
+      story.mafiaWake
+    );
+
+    // Do not allow Shadows to target other Shadows.
+    // The host resolves the final target.
+    addElement(
+      container,
+      "p",
+      "Choose a player you suspect is not part of The Shadow."
+    );
+
+    renderTargets(
+      container,
+      `${base}/shadow/${playerId}`,
+      false
+    );
+  }
+
+  else if (myRole === "Healer") {
+    addElement(
+      container,
+      "p",
+      story.doctorWake
+    );
+
+    renderTargets(
+      container,
+      `${base}/healer/${playerId}`,
+      true
+    );
+  }
+
+  else if (myRole === "Guard") {
+    addElement(
+      container,
+      "p",
+      story.policeWake
+    );
+
+    renderTargets(
+      container,
+      `${base}/guard/${playerId}`,
+      false
+    );
+  }
+
+  else {
+    addElement(
+      container,
+      "p",
+      "You are a Wizard. Close your eyes and wait for morning."
+    );
+  }
+}
+
+
+// WINNER CHECK
+
+function checkWinner(roles, players) {
+  const living = Object.keys(players).filter(
+    (id) => players[id].alive
+  );
+
+  const mafiaCount = living.filter(
+    (id) => roles[id] === "The Shadow"
+  ).length;
+
+  const wizardCount =
+    living.length - mafiaCount;
+
+  if (mafiaCount === 0) {
+    return "wizard";
+  }
+
+  if (mafiaCount >= wizardCount) {
+    return "mafia";
+  }
+
+  return null;
+}
+
+
+// RESOLVE NIGHT
+
+async function resolveNight() {
+  if (processing) return;
+
+  processing = true;
+
+  try {
+    const round = currentRoom.round;
+
+    const [rolesSnapshot, actionsSnapshot] =
+      await Promise.all([
+        get(roomPath(
+          `roles/${currentRoomCode}`
+        )),
+
+        get(roomPath(
+          `actions/${currentRoomCode}/${round}`
+        ))
+      ]);
+
+    const roles = rolesSnapshot.val() || {};
+    const actions = actionsSnapshot.val() || {};
+
+    const living =
+      livingPlayers().map(([id]) => id);
+
+    const shadows = living.filter(
+      (id) => roles[id] === "The Shadow"
+    );
+
+    const healer = living.find(
+      (id) => roles[id] === "Healer"
+    );
+
+    const guard = living.find(
+      (id) => roles[id] === "Guard"
+    );
+
+    const ready =
+      shadows.every(
+        (id) => actions.shadow?.[id]
+      ) &&
+      (!healer || actions.healer?.[healer]) &&
+      (!guard || actions.guard?.[guard]);
+
+    if (!ready && timeRemaining() > 0) {
+      return;
+    }
+
+    const votes = {};
+
+    shadows.forEach((id) => {
+      const target =
+        actions.shadow?.[id];
+
+      if (
+        living.includes(target) &&
+        !shadows.includes(target)
+      ) {
+        votes[target] =
+          (votes[target] || 0) + 1;
+      }
+    });
+
+    const maxVotes = Math.max(
+      0,
+      ...Object.values(votes)
+    );
+
+    const candidates = Object.keys(votes)
+      .filter((id) => votes[id] === maxVotes);
+
+    const victim = candidates.length
+      ? candidates[
+          Math.floor(Math.random() * candidates.length)
+        ]
+      : null;
+
+    const protectedPlayer = healer
+      ? actions.healer?.[healer]
+      : null;
+
+    const eliminated =
+      victim && victim !== protectedPlayer
+        ? victim
+        : null;
+
+    const players =
+      structuredClone(currentRoom.players);
+
+    const updates = {};
+
+    if (eliminated) {
+      players[eliminated].alive = false;
+
+      updates[
+        `rooms/${currentRoomCode}/players/${eliminated}/alive`
+      ] = false;
+    }
+
+    if (
+      guard &&
+      living.includes(actions.guard?.[guard])
+    ) {
+      const suspect =
+        actions.guard[guard];
+
+      const verdict =
+        roles[suspect] === "The Shadow"
+          ? "IS"
+          : "is NOT";
+
+      updates[
+        `results/${currentRoomCode}/${guard}`
+      ] =
+        `${getPlayerName(suspect)} ${verdict} The Shadow.`;
+    }
+
+    const story = getStory();
+
+    const deathMessage = eliminated
+      ? story.deathMessages[
+          Math.floor(
+            Math.random() *
+            story.deathMessages.length
+          )
+        ].replace(
+          "{playerName}",
+          getPlayerName(eliminated)
+        )
+      : story.noDeath;
+
+    const winner =
+      checkWinner(roles, players);
+
+    updates[
+      `rooms/${currentRoomCode}/announcement`
+    ] = deathMessage;
+
+    updates[
+      `rooms/${currentRoomCode}/winner`
+    ] = winner;
+
+    updates[
+      `rooms/${currentRoomCode}/phase`
+    ] = winner ? "finished" : "morning";
+
+    updates[
+      `rooms/${currentRoomCode}/deadline`
+    ] = Date.now() + 12000;
+
+    await update(ref(db), updates);
+
+  } catch (error) {
+    console.error(
+      "Night resolution error:",
+      error
+    );
+
+  } finally {
+    processing = false;
+  }
+}
+
+
+// MORNING
+
+function renderMorning() {
+  hidesection("gamestart");
+
+  const container = $("gamestart");
+  const story = getStory();
+
+  container.innerHTML = "";
+
+  addElement(
+    container,
+    "h2",
+    "Morning"
+  );
+
+  addElement(
+    container,
+    "p",
+    story.morning
+  );
+
+  addElement(
+    container,
+    "p",
+    currentRoom.announcement || story.noDeath
+  );
+
+  if (currentInvestigation) {
+    addElement(
+      container,
+      "p",
+      currentInvestigation,
+      "nightresult"
+    );
+  }
+}
+
+// DISCUSSION ROOM
+
+function renderDiscussion() {
+  hidesection("gametime");
+
+  const story = getStory();
+
+  $("gametime").querySelector("h2").textContent =
+    story.votingPrompt;
+
+  let chatFeed = $("chatFeed");
+
+  if (!chatFeed) {
+    chatFeed = document.createElement("div");
+    chatFeed.id = "chatFeed";
+
+    $("chatboxes").prepend(chatFeed);
+  }
+
+  chatFeed.innerHTML = "";
+
+  Object.values(
+    currentRoom.chat || {}
+  ).slice(-80).forEach((message) => {
+    addElement(
+      chatFeed,
+      "p",
+      `${message.name}: ${message.text}`
+    );
+  });
+
+  const canChat =
+    currentRoom.phase === "discussion" &&
+    currentRoom.players?.[playerId]?.alive;
+
+  $("chat-input").disabled = !canChat;
+
+  $("playerschatform")
+    .querySelector("button").disabled = !canChat;
+}
+
+// VOTING
+
+function renderVoting() {
+  hidesection("voting");
+
+  const container = $("voting");
+
+  container.innerHTML = "";
+
+  addElement(
+    container,
+    "h2",
+    "Time to Vote"
+  );
+
+  addElement(
+    container,
+    "p",
+    "Choose the player you believe belongs to The Shadow."
+  );
+
+  if (!currentRoom.players?.[playerId]?.alive) {
+    addElement(
+      container,
+      "p",
+      "You have been eliminated and cannot vote."
+    );
+
+    return;
+  }
+
+  renderTargets(
+    container,
+    `votes/${currentRoomCode}/${currentRoom.round}/${playerId}`,
+    false
+  );
+}
+
+
+// RESOLVE VOTING
+
+async function resolveVoting() {
+  if (processing) return;
+
+  processing = true;
+
+  try {
+    const [rolesSnapshot, votesSnapshot] =
+      await Promise.all([
+        get(roomPath(
+          `roles/${currentRoomCode}`
+        )),
+
+        get(roomPath(
+          `votes/${currentRoomCode}/${currentRoom.round}`
+        ))
+      ]);
+
+    const roles = rolesSnapshot.val() || {};
+    const votes = votesSnapshot.val() || {};
+
+    const living =
+      livingPlayers().map(([id]) => id);
+
+    const submitted = living.filter(
+      (id) => votes[id]
+    ).length;
+
+    if (
+      submitted < living.length &&
+      timeRemaining() > 0
+    ) {
+      return;
+    }
+
+    const tally = {};
+
+    living.forEach((id) => {
+      const target = votes[id];
+
+      if (
+        living.includes(target) &&
+        target !== id
+      ) {
+        tally[target] =
+          (tally[target] || 0) + 1;
+      }
+    });
+
+    const maxVotes = Math.max(
+      0,
+      ...Object.values(tally)
+    );
+
+    const leaders = Object.keys(tally)
+      .filter((id) => tally[id] === maxVotes);
+
+    const eliminated =
+      leaders.length === 1
+        ? leaders[0]
+        : null;
+
+    const players =
+      structuredClone(currentRoom.players);
+
+    const updates = {};
+
+    if (eliminated) {
+      players[eliminated].alive = false;
+
+      updates[
+        `rooms/${currentRoomCode}/players/${eliminated}/alive`
+      ] = false;
+    }
+
+    const winner =
+      checkWinner(roles, players);
+
+    const story = getStory();
+
+    let announcement =
+      "The vote ended in a tie. Nobody was eliminated.";
+
+    if (eliminated) {
+      const message =
+        roles[eliminated] === "The Shadow"
+          ? story.votedWasMafia
+          : story.votedNotMafia;
+
+      announcement = message.replace(
+        "{playerName}",
+        getPlayerName(eliminated)
+      );
+    }
+
+    updates[
+      `rooms/${currentRoomCode}/announcement`
+    ] = announcement;
+
+    updates[
+      `rooms/${currentRoomCode}/winner`
+    ] = winner;
+
+    updates[
+      `rooms/${currentRoomCode}/phase`
+    ] = winner ? "finished" : "night";
+
+    updates[
+      `rooms/${currentRoomCode}/round`
+    ] = currentRoom.round + 1;
+
+    updates[
+      `rooms/${currentRoomCode}/deadline`
+    ] = Date.now() + 90000;
+
+    await update(ref(db), updates);
+
+  } catch (error) {
+    console.error(
+      "Voting error:",
+      error
+    );
+
+  } finally {
+    processing = false;
+  }
+}
+
+
+// WINNERS
+
+
+function renderWinners() {
+  hidesection("winners");
+
+  const story = getStory();
+
+  $("announcewinners").textContent =
+    currentRoom.winner === "mafia"
+      ? story.mafiaWinMsg
+      : story.villagerWinMsg;
+}
+
+// GAME SCREEN CONTROLLER
+
+function renderGame() {
+  if (!currentRoom) return;
+
+  const phase = currentRoom.phase;
+
+  if (lastPhase !== phase) {
+    playGameSound(phase);
+  }
+
+  if (phase === "lobby") {
+    renderLobby();
+  }
+
+  else if (phase === "reveal") {
+    renderRoleReveal();
+  }
+
+  else if (phase === "night") {
+    renderNight();
+  }
+
+  else if (phase === "morning") {
+    renderMorning();
+  }
+
+  else if (phase === "discussion") {
+    renderDiscussion();
+  }
+
+  else if (phase === "vote") {
+    renderVoting();
+  }
+
+  else if (phase === "finished") {
+    renderWinners();
+  }
+
+  lastPhase = phase;
+}
+
+
+// AUTOMATIC GAME PROGRESSION
+
+async function advancePhase(phase, duration) {
+  if (!isHost || processing) return;
+
+  processing = true;
+
+  try {
+    await update(
+      roomPath(
+        `rooms/${currentRoomCode}`
+      ),
+
+      {
+        phase,
+        deadline: Date.now() + duration
+      }
+    );
+
+  } catch (error) {
+    console.error(
+      "Phase transition error:",
+      error
+    );
+
+  } finally {
+    processing = false;
+  }
+}
+
+
+async function hostGameLoop() {
+  if (
+    !isHost ||
+    !currentRoom ||
+    processing
+  ) {
+    return;
+  }
+
+  const phase = currentRoom.phase;
+
+  if (
+    phase === "reveal" &&
+    timeRemaining() === 0
+  ) {
+    await advancePhase("night", 90000);
+  }
+
+  else if (phase === "night") {
+    await resolveNight();
+  }
+
+  else if (
+    phase === "morning" &&
+    timeRemaining() === 0
+  ) {
+    await advancePhase("discussion", 60000);
+  }
+
+  else if (
+    phase === "discussion" &&
+    timeRemaining() === 0
+  ) {
+    await advancePhase("vote", 60000);
+  }
+
+  else if (phase === "vote") {
+    await resolveVoting();
+  }
+}
+
+// BUTTONS AND FORMS
+
+document.addEventListener("DOMContentLoaded", () => {
+
+  console.log("Mafia Game JavaScript loaded!");
+
+  $("name").value = loadName();
+
+
+  // USERNAME
+
+  $("name").addEventListener(
+    "change",
+
+    async () => {
+      const name =
+        $("name").value.trim().slice(0, 24);
+
+      if (!name) return;
+
+      saveName(name);
+
+      if (
+        currentRoomCode &&
+        currentRoom?.phase === "lobby"
+      ) {
+        try {
+          await update(
+            roomPath(
+              `rooms/${currentRoomCode}/players/${playerId}`
+            ),
+
+            { name }
+          );
+
+        } catch (error) {
+          console.error(
+            "Username update error:",
+            error
+          );
+        }
+      }
+    }
+  );
+
+
+  // CREATE GAME
+
+  $("createButton").addEventListener(
+    "click",
+    createGame
+  );
+
+
+  // JOIN PRIVATE GAME
+
+  $("privateForm").addEventListener(
+    "submit",
+
+    (event) => {
+      event.preventDefault();
+
+      joinGame($("roomcode").value);
+    }
+  );
+
+
+  // JOIN PUBLIC GAME
+
+  const publicButton = createButton(
+    $("public"),
+    "Find Public Game",
+
+    async () => {
+      try {
+        const snapshot =
+          await get(roomPath("rooms"));
+
+        const rooms = snapshot.val() || {};
+
+        const availableRoom =
+          Object.entries(rooms).find(
+            ([, room]) =>
+              room.gameType === "public" &&
+              room.phase === "lobby" &&
+              Object.keys(
+                room.players || {}
+              ).length < room.numPlayers
+          );
+
+        if (!availableRoom) {
+          alert(
+            "No public games are available."
+          );
+
+          return;
+        }
+
+        await joinGame(availableRoom[0]);
+
+      } catch (error) {
+        console.error(
+          "Public game search error:",
+          error
+        );
+
+        alert(
+          "Could not find a public game."
+        );
+      }
+    }
+  );
+
+  publicButton.id = "joinPublicBtn";
+
+
+  // START GAME
+
+  $("startGameBtn").addEventListener(
+    "click",
+    startGame
+  );
+
+
+  // DISCUSSION CHAT
+
+  $("playerschatform").addEventListener(
+    "submit",
+
+    async (event) => {
+      event.preventDefault();
+
+      if (
+        currentRoom?.phase !== "discussion" ||
+        !currentRoom.players?.[playerId]?.alive
+      ) {
+        return;
+      }
+
+      const input = $("chat-input");
+
+      const message =
+        input.value.trim().slice(0, 250);
+
+      if (!message) return;
+
+      try {
+        await set(
+          push(
+            roomPath(
+              `rooms/${currentRoomCode}/chat`
+            )
+          ),
+
+          {
+            name: getPlayerName(playerId),
+            text: message
+          }
+        );
+
+        input.value = "";
+
+      } catch (error) {
+        console.error(
+          "Chat error:",
+          error
+        );
+
+        alert(
+          "Could not send your message."
+        );
+      }
+    }
+  );
+
+  // PLAY AGAIN
+
+  $("playagain").addEventListener(
+    "click",
+
+    async () => {
+      if (!isHost) {
+        alert(
+          "Only the host can restart the game."
+        );
+
+        return;
+      }
+
+      const updates = {};
+
+      Object.keys(
+        currentRoom.players || {}
+      ).forEach((id) => {
+        updates[
+          `rooms/${currentRoomCode}/players/${id}/alive`
+        ] = true;
+      });
+
+      updates[
+        `rooms/${currentRoomCode}/phase`
+      ] = "lobby";
+
+      updates[
+        `rooms/${currentRoomCode}/winner`
+      ] = null;
+
+      updates[
+        `rooms/${currentRoomCode}/chat`
+      ] = null;
+
+      updates[
+        `rooms/${currentRoomCode}/announcement`
+      ] = null;
+
+      try {
+        await update(ref(db), updates);
+
+      } catch (error) {
+        console.error(
+          "Restart error:",
+          error
+        );
+      }
+    }
+  );
+
+
+  // LEAVE GAME
+
+  $("leave").addEventListener(
+    "click",
+
+    () => {
+      disconnectListeners();
+
+      currentRoomCode = null;
+      currentRoom = null;
+      myRole = null;
+      isHost = false;
+      lastPhase = null;
+
+      stopGameSounds();
+
+      hidesection("opening");
+    }
+  );
+
+
+  // AUTOMATIC ROUND CONTROLLER
+
+  setInterval(
+    hostGameLoop,
+    1200
+  );
+
 });
